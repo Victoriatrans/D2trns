@@ -289,6 +289,32 @@ footer h3,footer p{color:var(--blue)}
  .order-submit{grid-column:1;font-size:15px}
 }
 
+
+.fare-summary,.payment-info{
+ grid-column:1/-1;border-radius:18px;padding:19px 18px;margin-top:8px;
+ border:1px solid #d6e9e3;background:#f0faf7;text-align:center
+}
+.fare-summary h3,.payment-info h3{margin:0 0 10px;color:#17427d;font-size:18px}
+.fare-summary p,.payment-info p{margin:6px 0;color:#42615e;line-height:1.5}
+.fare-amount{font-size:clamp(22px,4vw,30px)!important;font-weight:900;color:#087f78!important}
+.fare-summary small,.payment-info small{display:block;color:#718783;line-height:1.55;margin-top:8px}
+.payment-info{background:#fff9e8;border-color:#f2df9b}
+.payment-info h3{color:#805d10}
+.payment-number{font-size:clamp(22px,4vw,28px)!important;font-weight:900;color:#087f78!important;letter-spacing:.4px}
+.admin-price-btn{
+ grid-column:1/-1;margin:5px auto 0;width:min(100%,520px);min-height:54px;padding:13px 18px;
+ border:1.5px solid #0f987b;border-radius:16px;background:#e7f8f1;color:#08745f;
+ font-size:16px;font-weight:900;cursor:pointer;white-space:normal
+}
+.admin-price-btn:hover{background:#d8f4e9;transform:translateY(-1px)}
+
+
+#orderName{grid-column:1/-1}
+.order-form label{display:block;text-align:center}
+.order-form input[type="text"]{grid-column:1/-1}
+.order-form input[type="date"],.order-form input[type="number"]{text-align:center}
+.order-submit,.admin-price-btn{line-height:1.4;overflow-wrap:anywhere}
+
 </style>
 </head>
 <body>
@@ -325,6 +351,8 @@ footer h3,footer p{color:var(--blue)}
    <h2>Formulir Pesanan D2TRANS</h2>
    <p class="order-desc">Isi detail perjalanan Anda. Tekan tombol pesan dan pesanan akan diteruskan langsung ke WhatsApp kami.</p>
    <form id="orderForm" class="order-form" onsubmit="sendOrderWhatsApp(event)">
+    <label for="orderName">Nama Pemesan</label>
+    <input type="text" id="orderName" maxlength="80" placeholder="Masukkan nama lengkap" autocomplete="name" required>
     <label for="orderOrigin">Kota Asal</label>
     <select id="orderOrigin" required>
      <option value="">Pilih kota asal</option>
@@ -349,6 +377,20 @@ footer h3,footer p{color:var(--blue)}
     <input type="date" id="orderDate" required>
     <label for="orderPeople">Jumlah Orang</label>
     <input type="number" id="orderPeople" min="1" max="100" step="1" placeholder="Contoh: 3" required>
+    <div class="fare-summary" id="fareSummary" aria-live="polite">
+      <h3>Rincian Tarif Perjalanan</h3>
+      <p id="fareText">Pilih kota asal dan tujuan untuk melihat patokan tarif.</p>
+      <p class="fare-amount" id="fareAmount">Menunggu pilihan rute</p>
+      <small id="fareNote">Tarif merupakan patokan awal dan dapat dikonfirmasi kembali kepada admin.</small>
+    </div>
+    <div class="payment-info">
+      <h3>Metode Pembayaran</h3>
+      <p><strong>DANA</strong></p>
+      <p class="payment-number">0812-2731-9160</p>
+      <p>a.n. <strong>DIKY SULAEMAN</strong></p>
+      <small>Mohon konfirmasi nominal dan ketersediaan kepada admin sebelum melakukan pembayaran.</small>
+    </div>
+    <button type="button" class="admin-price-btn" onclick="confirmPriceWithAdmin()">Konfirmasi Harga ke Admin (Minta Diskon)</button>
     <button type="submit" class="order-submit">💬 PESAN SEKARANG VIA WHATSAPP</button>
    </form>
    <small class="order-note">Pastikan data pesanan sudah benar sebelum dikirim.</small>
@@ -567,21 +609,94 @@ function openWA(msg){
 }
 
 
-function sendOrderWhatsApp(event){
-  event.preventDefault();
+
+function getOrderFare(){
+  const origin=document.getElementById('orderOrigin').value;
+  const destination=document.getElementById('orderDestination').value;
+  const westCities=['Brebes','Tegal','Pemalang','Pekalongan','Batang','Weleri','Kendal'];
+  const eastCities=['Demak','Kudus','Jepara','Pati','Rembang','Purwodadi','Blora'];
+  const targetBase=['Bekasi','Jakarta'];
+  const targetExtra=['Bogor','Tangerang'];
+  let base=null,extra=0,zone='';
+  if(westCities.includes(origin)) { base=300000; zone='Jateng bagian barat'; }
+  else if(eastCities.includes(origin)) { base=350000; zone='Jateng bagian timur'; }
+  if(base!==null && targetBase.includes(destination)) {
+    return {amount:base,zone:zone,known:true,description:zone+' ke '+destination};
+  }
+  if(base!==null && targetExtra.includes(destination)) {
+    extra=50000;
+    return {amount:base+extra,zone:zone,known:true,description:zone+' ke '+destination+' (tambahan Rp50.000)'};
+  }
+  return {amount:null,zone:'',known:false,description:'Tarif rute ini belum tercantum dan perlu konfirmasi admin.'};
+}
+function formatRupiah(value){
+  return new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(value);
+}
+function updateOrderFare(){
+  const fare=getOrderFare();
+  const amount=document.getElementById('fareAmount');
+  const text=document.getElementById('fareText');
+  const note=document.getElementById('fareNote');
+  if(!amount||!text||!note)return;
+  if(fare.known){
+    amount.textContent=formatRupiah(fare.amount);
+    text.textContent='Patokan tarif: '+fare.description;
+    note.textContent='Tarif patokan untuk rute yang tercantum. Silakan konfirmasi admin untuk harga final dan kemungkinan diskon.';
+  }else{
+    amount.textContent='Konfirmasi harga ke admin';
+    text.textContent=fare.description;
+    note.textContent='Admin akan membantu menentukan tarif terbaik untuk rute pilihan Anda.';
+  }
+}
+
+function getOrderMessage(includeFare){
+  const name=document.getElementById('orderName').value.trim();
   const origin=document.getElementById('orderOrigin').value;
   const destination=document.getElementById('orderDestination').value;
   const date=document.getElementById('orderDate').value;
   const people=document.getElementById('orderPeople').value;
-  if(!origin || !destination || !date || !people || Number(people)<1){
-    alert('Mohon lengkapi semua kolom pesanan.');
-    return;
+  const fare=getOrderFare();
+  const formattedDate=date ? date.split('-').reverse().join('/') : '-';
+
+  const lines=[
+    '*PESANAN D2TRANS*',
+    '',
+    '*Nama:* '+name,
+    '*Tanggal:* '+formattedDate,
+    '*Asal:* '+origin,
+    '*Tujuan:* '+destination,
+    '*Jumlah:* '+people+' orang'
+  ];
+  if(includeFare){
+    lines.push('');
+    lines.push('*Patokan Tarif:* '+(fare.known ? formatRupiah(fare.amount) : 'Konfirmasi admin'));
+    lines.push('*Pembayaran:* DANA 0812-2731-9160 a.n. DIKY SULAEMAN');
+    lines.push('');
+    lines.push('Mohon konfirmasi harga final, ketersediaan, dan diskon. Pembayaran dilakukan setelah konfirmasi admin.');
   }
-  const dateParts=date.split('-');
-  const formattedDate=dateParts[2]+'/'+dateParts[1]+'/'+dateParts[0];
-  const message=`Halo D2TRANS, saya ingin memesan perjalanan.\n\nKota asal: ${origin}\nKota tujuan: ${destination}\nTanggal keberangkatan: ${formattedDate}\nJumlah orang: ${people}\n\nMohon informasi harga dan ketersediaannya. Terima kasih.`;
-  const waUrl='https://wa.me/6281227319160?text='+encodeURIComponent(message);
-  window.open(waUrl,'_blank');
+  return lines.join('\n');
+}
+function validateOrderForm(){
+  const form=document.getElementById('orderForm');
+  const name=document.getElementById('orderName');
+  if(name && !name.value.trim()){
+    alert('Mohon isi nama pemesan terlebih dahulu.');
+    name.focus();
+    return false;
+  }
+  if(!form.reportValidity()) return false;
+  return true;
+}
+function confirmPriceWithAdmin(){
+  if(!validateOrderForm()) return;
+  const message=getOrderMessage(true)+'\n\nSaya ingin konfirmasi harga dan menanyakan kemungkinan diskon sebelum melakukan pembayaran.';
+  window.open('https://wa.me/6281227319160?text='+encodeURIComponent(message),'_blank');
+}
+function sendOrderWhatsApp(event){
+  event.preventDefault();
+  if(!validateOrderForm()) return;
+  const message=getOrderMessage(true);
+  window.open('https://wa.me/6281227319160?text='+encodeURIComponent(message),'_blank');
 }
 (function setOrderDateMinimum(){
   const field=document.getElementById('orderDate');
@@ -657,6 +772,15 @@ document.getElementById('mainColor').addEventListener('input',e=>{
 });
 
 loadSite();
+
+document.addEventListener('DOMContentLoaded',function(){
+  ['orderOrigin','orderDestination'].forEach(function(id){
+    const el=document.getElementById(id);
+    if(el)el.addEventListener('change',updateOrderFare);
+  });
+  updateOrderFare();
+});
+
 </script>
 </body>
 </html>
